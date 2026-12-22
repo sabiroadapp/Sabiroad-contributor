@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "SabiRoad",
+    "name": "SabiRoad Contributor",
     "slug": "sabiroad",
     "version": "0.1.0",
     "orientation": "portrait",
@@ -23,17 +23,23 @@
         "expo-location",
         {
           "isAndroidForegroundServiceEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true,
           "locationAlwaysAndWhenInUsePermission": "SabiRoad records your location only while a trip is running."
         }
       ],
       [
         "expo-splash-screen",
         {
-          "image": "./assets/splash.png",
-          "resizeMode": "contain",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
           "backgroundColor": "#FF6B00"
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "504bf199-e149-4808-bee2-1f8cde7f349f"
+      }
+    }
   }
 }

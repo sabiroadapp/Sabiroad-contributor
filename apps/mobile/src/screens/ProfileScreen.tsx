@@ -1,0 +1,118 @@
+import { useEffect, useState } from 'react';
+import { Alert, Linking, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import Constants from 'expo-constants';
+import Button from '../components/Button';
+import Chip from '../components/Chip';
+import { storage } from '../storage';
+import { colors, fonts } from '../theme';
+
+type Props = {
+  nickname: string;
+  onMyTrips: () => void;
+};
+
+const EMAIL = 'hello@sabiroad.app';
+
+export default function ProfileScreen({ nickname, onMyTrips }: Props) {
+  const [code, setCode] = useState('');
+
+  useEffect(() => {
+    storage.getReferralCode().then(setCode);
+  }, []);
+
+  const shareCode = () =>
+    Share.share({
+      message: `I am mapping Abuja's roads with SabiRoad and earning airtime. Ask to join the community and use my referral code ${code}.`,
+    });
+
+  const mail = (subject: string, body: string) =>
+    Linking.openURL(`mailto:${EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`).catch(() =>
+      Alert.alert('No email app', `Please email us at ${EMAIL}.`),
+    );
+
+  const Row = ({ label, onPress }: { label: string; onPress: () => void }) => (
+    <Pressable accessibilityRole="button" onPress={onPress} style={styles.listRow}>
+      <Text style={styles.listText}>{label}</Text>
+      <Text style={styles.chev}>›</Text>
+    </Pressable>
+  );
+
+  return (
+    <ScrollView contentContainerStyle={styles.scroll}>
+      <View style={styles.header}>
+        <View style={styles.avatar}>
+          <Text style={styles.avatarText}>{(nickname || '?').charAt(0).toUpperCase()}</Text>
+        </View>
+        <View>
+          <Text style={styles.nick}>{nickname || 'You'}</Text>
+          <Text style={styles.level}>Level 2 · Navigator</Text>
+        </View>
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.cardLabel}>Your referral code</Text>
+        <Text style={styles.code}>{code || '······'}</Text>
+        <Text style={styles.cardNote}>You earn when the person you refer has 2 verified routes.</Text>
+        <Button label="Share my code" onPress={shareCode} />
+      </View>
+
+      <Text style={styles.section}>Language</Text>
+      <View style={styles.rowWrap}>
+        <Chip label="English" selected onPress={() => {}} />
+        <Chip label="Pidgin (soon)" selected={false} disabled onPress={() => {}} />
+      </View>
+
+      <Text style={styles.section}>More</Text>
+      <Row label="My trips" onPress={onMyTrips} />
+      <Row
+        label="Privacy Notice"
+        // TODO: open the hosted Privacy Notice once it is live
+        onPress={() => Alert.alert('Privacy Notice', 'The full notice will be available here before launch.')}
+      />
+      <Row
+        label="Ask us to delete my data"
+        onPress={() =>
+          mail('Delete my SabiRoad data', `Please delete my SabiRoad data.\nNickname: ${nickname}\n(Send this from the email you can be reached on.)`)
+        }
+      />
+      <Row label="Contact us" onPress={() => mail('SabiRoad question', '')} />
+
+      <Text style={styles.version}>SabiRoad {Constants.expoConfig?.version ?? ''}</Text>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  scroll: { padding: 24, gap: 14 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 8 },
+  avatar: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: colors.orange,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: { fontFamily: fonts.black, fontSize: 28, color: colors.black },
+  nick: { fontFamily: fonts.black, fontSize: 24, color: colors.black },
+  level: { fontFamily: fonts.regular, fontSize: 14, color: colors.textSoft },
+  card: { backgroundColor: colors.black, borderRadius: 22, padding: 20, gap: 8 },
+  cardLabel: { fontFamily: fonts.regular, fontSize: 14, color: '#D4D4D4' },
+  code: { fontFamily: fonts.black, fontSize: 34, letterSpacing: 6, color: colors.orange },
+  cardNote: { fontFamily: fonts.regular, fontSize: 13, color: '#D4D4D4', marginBottom: 6 },
+  section: { fontFamily: fonts.bold, fontSize: 18, color: colors.black, marginTop: 8 },
+  rowWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  listRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 56,
+    borderWidth: 2,
+    borderColor: '#E5E5E5',
+    borderRadius: 16,
+    paddingHorizontal: 16,
+  },
+  listText: { fontFamily: fonts.semibold, fontSize: 16, color: colors.black },
+  chev: { fontFamily: fonts.bold, fontSize: 22, color: '#6B6B6B' },
+  version: { fontFamily: fonts.regular, fontSize: 13, color: '#6B6B6B', textAlign: 'center', marginTop: 8 },
+});
