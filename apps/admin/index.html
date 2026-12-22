@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SabiRoad Admin</title>
+<style>
+  :root { --o:#FF6B00; --k:#111; --soft:#555; --line:#E5E5E5; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: Inter, system-ui, sans-serif; color: var(--k); background:#fff; }
+  header { display:flex; align-items:center; justify-content:space-between; padding:16px 24px; background:var(--k); color:#fff; }
+  header h1 { margin:0; font-size:20px; } header h1 span { color: var(--o); }
+  main { max-width: 960px; margin: 0 auto; padding: 24px; }
+  h2 { font-size: 20px; margin: 28px 0 12px; }
+  label { display:block; font-weight:600; font-size:14px; margin: 12px 0 6px; }
+  input, textarea, select { width:100%; padding:12px; border:2px solid #D4D4D4; border-radius:12px; font: inherit; }
+  textarea { min-height: 120px; }
+  button, .btn { display:inline-block; background: var(--o); color: var(--k); border:0; border-radius:12px; padding:12px 18px; font: 700 15px Inter, system-ui, sans-serif; cursor:pointer; text-decoration:none; }
+  button.alt, .btn.alt { background:#fff; border:2px solid var(--k); }
+  button:disabled { opacity:.4; cursor: default; }
+  nav { display:flex; gap:8px; margin-bottom: 8px; }
+  nav button { background:#fff; border:2px solid var(--line); }
+  nav button.on { background: var(--k); color:#fff; border-color: var(--k); }
+  table { width:100%; border-collapse: collapse; margin-top: 8px; font-size: 14px; }
+  th, td { text-align:left; padding:10px 8px; border-bottom:1px solid var(--line); vertical-align: top; }
+  .chip { display:inline-block; border-radius:8px; padding:2px 8px; font-weight:700; font-size:12px; background:#F3F4F6; color:#4B5563; }
+  .good { background:#DCFCE7; color:#166534; } .bad { background:#FEE2E2; color:#991B1B; }
+  .msg { color:#991B1B; margin:8px 0; } .hint { color: var(--soft); font-size: 14px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+  .hidden { display:none; }
+  .code { font: 700 18px ui-monospace, monospace; letter-spacing: 3px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>SabiRoad <span>Admin</span></h1>
+  <button id="logout" class="alt hidden" type="button">Log out</button>
+</header>
+
+<main>
+  <section id="login" class="hidden">
+    <h2>Log in</h2>
+    <label for="email">Email</label>
+    <input id="email" type="email" autocomplete="username">
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password">
+    <p id="loginMsg" class="msg"></p>
+    <button id="loginBtn" type="button">Log in</button>
+  </section>
+
+  <section id="app" class="hidden">
+    <nav>
+      <button id="tabInvites" class="on" type="button">Invites</button>
+      <button id="tabReports" type="button">Reports</button>
+    </nav>
+
+    <div id="invitesTab">
+      <h2>Create invites</h2>
+      <label for="phones">Phone numbers (one per line, like 0803 123 4567)</label>
+      <textarea id="phones"></textarea>
+      <label for="tpl">Message (use {code} where the code goes)</label>
+      <textarea id="tpl">Your SabiRoad invite is ready. Open the app, join with this number and the code {code}. Please do not share the code.</textarea>
+      <div class="row"><button id="createBtn" type="button">Create invites</button></div>
+      <p id="createMsg" class="msg"></p>
+
+      <div id="results" class="hidden">
+        <h2>New invites</h2>
+        <p class="hint">Tap Open WhatsApp for each person, then send. Codes are only shown here, so copy them now.</p>
+        <table><thead><tr><th>Number</th><th>Code</th><th></th></tr></thead><tbody id="resultRows"></tbody></table>
+        <div class="row"><button id="copyAll" class="alt" type="button">Copy all messages</button></div>
+      </div>
+
+      <h2>All invites</h2>
+      <table><thead><tr><th>Number</th><th>Status</th><th>Joined</th><th>Wrong tries</th><th></th></tr></thead><tbody id="inviteRows"></tbody></table>
+    </div>
+
+    <div id="reportsTab" class="hidden">
+      <h2>Reports</h2>
+      <label for="filter">Show</label>
+      <select id="filter">
+        <option value="">Everything</option>
+        <option value="rejected">Rejected</option>
+        <option value="unverified">Waiting to be verified</option>
+        <option value="verified">Verified</option>
+      </select>
+      <table><thead><tr><th>When</th><th>Who</th><th>Type</th><th>Route</th><th>Status</th></tr></thead><tbody id="reportRows"></tbody></table>
+    </div>
+  </section>
+</main>
+
+<script type="module">
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+
+const SUPABASE_URL = 'https://xqprfzifxwnjcwzydqha.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_qj-3-3QqbbE2vH6q12OVSw_UM53xtYv';
+const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const $ = (id) => document.getElementById(id);
+const show = (id, on) => $(id).classList.toggle('hidden', !on);
+
+// Builds elements without innerHTML, so names typed by contributors can never run as code
+function el(tag, props = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') n.className = v;
+    else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+    else n.setAttribute(k, v);
+  }
+  for (const kid of kids) n.append(kid);
+  return n;
+}
+const chip = (text, kind = '') => el('span', { class: `chip ${kind}` }, text);
+const when = (iso) => new Date(iso).toLocaleString();
+
+let created = [];
+
+async function enter() {
+  const { data, error } = await sb.rpc('is_admin');
+  if (error || data !== true) {
+    await sb.auth.signOut();
+    show('app', false); show('login', true); show('logout', false);
+    $('loginMsg').textContent = 'This account is not an admin.';
+    return;
+  }
+  show('login', false); show('app', true); show('logout', true);
+  loadInvites();
+}
+
+$('loginBtn').addEventListener('click', async () => {
+  $('loginMsg').textContent = '';
+  const { error } = await sb.auth.signInWithPassword({ email: $('email').value.trim(), password: $('password').value });
+  if (error) { $('loginMsg').textContent = error.message; return; }
+  enter();
+});
+
+$('logout').addEventListener('click', async () => {
+  await sb.auth.signOut();
+  show('app', false); show('logout', false); show('login', true);
+});
+
+$('tabInvites').addEventListener('click', () => switchTab('invites'));
+$('tabReports').addEventListener('click', () => { switchTab('reports'); loadReports(); });
+function switchTab(t) {
+  show('invitesTab', t === 'invites'); show('reportsTab', t === 'reports');
+  $('tabInvites').classList.toggle('on', t === 'invites');
+  $('tabReports').classList.toggle('on', t === 'reports');
+}
+
+function messageFor(code) {
+  return $('tpl').value.replaceAll('{code}', code);
+}
+
+$('createBtn').addEventListener('click', async () => {
+  $('createMsg').textContent = '';
+  const phones = $('phones').value.split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean);
+  if (phones.length === 0) { $('createMsg').textContent = 'Add at least one number.'; return; }
+  $('createBtn').disabled = true;
+  const { data, error } = await sb.rpc('admin_create_invites', { p_phones: phones });
+  $('createBtn').disabled = false;
+  if (error) { $('createMsg').textContent = error.message; return; }
+  created = data;
+  renderResults();
+  loadInvites();
+});
+
+function renderResults() {
+  const rows = $('resultRows');
+  rows.replaceChildren();
+  for (const r of created) {
+    if (!r.invite_code) {
+      rows.append(el('tr', {}, el('td', {}, r.invite_phone ?? ''), el('td', { colspan: '2' }, chip(r.note, 'bad'))));
+      continue;
+    }
+    const msg = messageFor(r.invite_code);
+    const wa = `https://wa.me/${r.invite_phone.replace('+', '')}?text=${encodeURIComponent(msg)}`;
+    rows.append(el('tr', {},
+      el('td', {}, r.invite_phone),
+      el('td', { class: 'code' }, r.invite_code),
+      el('td', {},
+        el('a', { class: 'btn', href: wa, target: '_blank', rel: 'noopener' }, 'Open WhatsApp'), ' ',
+        el('button', { class: 'alt', type: 'button', onclick: () => navigator.clipboard.writeText(msg) }, 'Copy message'),
+      ),
+    ));
+  }
+  show('results', created.length > 0);
+}
+
+$('copyAll').addEventListener('click', () => {
+  const lines = created.filter((r) => r.invite_code).map((r) => `${r.invite_phone}: ${messageFor(r.invite_code)}`);
+  navigator.clipboard.writeText(lines.join('\n'));
+});
+
+async function loadInvites() {
+  const { data, error } = await sb.rpc('admin_list_invites');
+  const rows = $('inviteRows');
+  rows.replaceChildren();
+  if (error) { rows.append(el('tr', {}, el('td', { colspan: '5', class: 'msg' }, error.message))); return; }
+  for (const i of data) {
+    rows.append(el('tr', {},
+      el('td', {}, i.phone),
+      el('td', {}, chip(i.status, i.status === 'active' ? 'good' : 'bad')),
+      el('td', {}, i.joined ? chip('Yes', 'good') : chip('Not yet')),
+      el('td', {}, String(i.failed_attempts)),
+      el('td', {}, i.status === 'active'
+        ? el('button', { class: 'alt', type: 'button', onclick: () => revoke(i.phone) }, 'Revoke')
+        : ''),
+    ));
+  }
+}
+
+async function revoke(phone) {
+  if (!confirm(`Revoke the invite for ${phone}?`)) return;
+  const { error } = await sb.rpc('admin_revoke_invite', { p_phone: phone });
+  if (error) alert(error.message);
+  loadInvites();
+}
+
+$('filter').addEventListener('change', loadReports);
+
+async function loadReports() {
+  const { data, error } = await sb.rpc('admin_recent_submissions', { p_limit: 200 });
+  const rows = $('reportRows');
+  rows.replaceChildren();
+  if (error) { rows.append(el('tr', {}, el('td', { colspan: '5', class: 'msg' }, error.message))); return; }
+  const f = $('filter').value;
+  for (const r of data.filter((x) => !f || x.status === f)) {
+    const kind = r.status === 'verified' ? 'good' : r.status === 'rejected' ? 'bad' : '';
+    rows.append(el('tr', {},
+      el('td', {}, when(r.created_at)),
+      el('td', {}, r.nickname ?? 'No nickname'),
+      el('td', {}, r.mode === 'manual' ? 'Manual' : 'Tracked'),
+      el('td', {}, r.summary ?? ''),
+      el('td', {}, chip(r.status, kind), r.reject_reason ? ` ${r.reject_reason}` : ''),
+    ));
+  }
+}
+
+const { data: s } = await sb.auth.getSession();
+if (s.session) enter(); else show('login', true);
+</script>
+</body>
+</html>
