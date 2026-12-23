@@ -56,6 +56,7 @@
       <button id="tabInvites" class="on" type="button">Invites</button>
       <button id="tabReports" type="button">Reports</button>
       <button id="tabAdmins" type="button">Admins</button>
+      <button id="tabActivity" type="button">Activity</button>
       <button id="tabAccount" type="button">Account</button>
     </nav>
 
@@ -111,6 +112,16 @@
       </div>
     </div>
 
+    <div id="activityTab" class="hidden">
+      <h2>Activity</h2>
+      <p class="hint">Everything admins do here is recorded. Nobody can edit or delete these entries from this page.</p>
+      <p id="activityMsg" class="msg"></p>
+      <table>
+        <thead><tr><th>When</th><th>Who</th><th>What</th><th>About</th><th>Note</th></tr></thead>
+        <tbody id="activityRows"></tbody>
+      </table>
+    </div>
+
     <div id="accountTab" class="hidden narrow">
       <h2>Account</h2>
       <p>Logged in as <strong id="me"></strong></p>
@@ -153,6 +164,17 @@ function el(tag, props = {}, ...kids) {
 const chip = (text, kind = '') => el('span', { class: `chip ${kind}` }, text);
 const when = (iso) => (iso ? new Date(iso).toLocaleString() : 'Never');
 
+const ACTION_LABELS = {
+  login: 'Logged in',
+  invite_created: 'Created an invite',
+  invite_new_code: 'Made a new invite code',
+  invite_revoked: 'Revoked an invite',
+  admin_added: 'Added an admin',
+  admin_removed: 'Removed an admin',
+  admin_password_reset: 'Reset an admin password',
+  password_changed: 'Password changed',
+};
+
 let created = [];
 let myId = '';
 
@@ -175,6 +197,7 @@ $('loginBtn').addEventListener('click', async () => {
   setMsg('loginMsg', '');
   const { error } = await sb.auth.signInWithPassword({ email: $('email').value.trim(), password: $('password').value });
   if (error) { setMsg('loginMsg', error.message); return; }
+  await sb.rpc('admin_log_event', { p_action: 'login' });
   enter();
 });
 
@@ -183,7 +206,7 @@ $('logout').addEventListener('click', async () => {
   show('app', false); show('logout', false); show('login', true);
 });
 
-const TABS = ['invites', 'reports', 'admins', 'account'];
+const TABS = ['invites', 'reports', 'admins', 'activity', 'account'];
 function switchTab(t) {
   for (const name of TABS) {
     show(`${name}Tab`, name === t);
@@ -192,11 +215,11 @@ function switchTab(t) {
   if (t === 'invites') loadInvites();
   if (t === 'reports') loadReports();
   if (t === 'admins') loadAdmins();
+  if (t === 'activity') loadActivity();
 }
-$('tabInvites').addEventListener('click', () => switchTab('invites'));
-$('tabReports').addEventListener('click', () => switchTab('reports'));
-$('tabAdmins').addEventListener('click', () => switchTab('admins'));
-$('tabAccount').addEventListener('click', () => switchTab('account'));
+for (const name of TABS) {
+  $(`tab${name[0].toUpperCase()}${name.slice(1)}`).addEventListener('click', () => switchTab(name));
+}
 
 function messageFor(code) {
   return $('tpl').value.replaceAll('{code}', code);
@@ -302,6 +325,23 @@ async function loadReports() {
       el('td', {}, r.mode === 'manual' ? 'Manual' : 'Tracked'),
       el('td', {}, r.summary ?? ''),
       el('td', {}, chip(r.status, kind), r.reject_reason ? ` ${r.reject_reason}` : ''),
+    ));
+  }
+}
+
+async function loadActivity() {
+  setMsg('activityMsg', '');
+  const { data, error } = await sb.rpc('admin_audit_list', { p_limit: 300 });
+  const rows = $('activityRows');
+  rows.replaceChildren();
+  if (error) { setMsg('activityMsg', error.message); return; }
+  for (const a of data) {
+    rows.append(el('tr', {},
+      el('td', {}, when(a.created_at)),
+      el('td', {}, a.actor_email ?? 'System'),
+      el('td', {}, ACTION_LABELS[a.action] ?? a.action),
+      el('td', {}, a.target ?? ''),
+      el('td', {}, a.detail ?? ''),
     ));
   }
 }
