@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Button from '../components/Button';
 import Chip from '../components/Chip';
 import Screen from '../components/Screen';
+import { getSummary, requestRedeem, Summary } from '../api';
 import { colors, fonts } from '../theme';
 
 type Props = {
@@ -13,32 +14,56 @@ type Props = {
 const NETWORKS = ['MTN', 'Airtel', 'Glo', '9mobile'] as const;
 type Network = (typeof NETWORKS)[number];
 
-// TODO: real values come from the points maths and the reward settings in Supabase
-const BALANCE = 860;
-const PHONE = '+234 803 123 4567';
-const AMOUNTS = [
-  { naira: 200, pts: 200 },
-  { naira: 500, pts: 500 },
-  { naira: 800, pts: 800 },
-];
+const NAIRA_OPTIONS = [200, 500, 1000];
+
+const prettyPhone = (p: string) => p.replace(/^\+234(\d{3})(\d{3})(\d{4})$/, '+234 $1 $2 $3');
 
 export default function RedeemScreen({ onBack, onDone }: Props) {
+  const [summary, setSummary] = useState<Summary | null>(null);
+  const [loading, setLoading] = useState(true);
   const [network, setNetwork] = useState<Network>('MTN');
-  const [pts, setPts] = useState(500);
-  const chosen = AMOUNTS.find((a) => a.pts === pts) ?? AMOUNTS[0];
+  const [naira, setNaira] = useState(0);
+  const [busy, setBusy] = useState(false);
 
-  const confirm = () => {
-    // TODO: send this redeem request to Supabase
-    Alert.alert('Request sent', `We will send ₦${chosen.naira} ${network} airtime to ${PHONE}.`, [
-      { text: 'OK', onPress: onDone },
-    ]);
+  const rate = summary?.points_per_naira ?? 1;
+  const balance = summary?.points_available ?? 0;
+  const min = summary?.redeem_minimum ?? 0;
+  const options = NAIRA_OPTIONS.map((n) => ({ naira: n, pts: Math.ceil(n * rate) }));
+  const allowed = (o: { pts: number }) => o.pts <= balance && o.pts >= min;
+  const chosen = options.find((o) => o.naira === naira && allowed(o));
+
+  useEffect(() => {
+    getSummary().then((s) => {
+      setSummary(s);
+      setLoading(false);
+      if (s) {
+        const first = NAIRA_OPTIONS.map((n) => ({ naira: n, pts: Math.ceil(n * s.points_per_naira) })).find(
+          (o) => o.pts <= s.points_available && o.pts >= s.redeem_minimum,
+        );
+        setNaira(first?.naira ?? 0);
+      }
+    });
+  }, []);
+
+  const confirm = async () => {
+    if (!chosen || busy) return;
+    setBusy(true);
+    const r = await requestRedeem(network, chosen.pts);
+    setBusy(false);
+    if (r.ok) {
+      Alert.alert('Request sent', `We will send ₦${r.naira ?? chosen.naira} ${network} airtime to your number and confirm when it is sent.`, [
+        { text: 'OK', onPress: onDone },
+      ]);
+    } else {
+      Alert.alert('Could not redeem', r.message ?? 'Please try again.');
+    }
   };
 
   return (
     <Screen style={styles.root}>
       <ScrollView contentContainerStyle={styles.scroll}>
         <Button label="Back" variant="text" onPress={onBack} />
-        <Text style={styles.sub}>You have {BALANCE} pts</Text>
+        <Text style={styles.sub}>{summary ? `You have ${balance} pts` : loading ? 'Loading…' : 'No connection'}</Text>
         <Text style={styles.title}>Redeem points</Text>
 
         <Text style={styles.label}>Network</Text>
@@ -49,31 +74,49 @@ export default function RedeemScreen({ onBack, onDone }: Props) {
         </View>
 
         <Text style={styles.label}>Airtime amount</Text>
-        {AMOUNTS.map((a) => {
-          const on = a.pts === pts;
-          const locked = a.pts > BALANCE;
+        {options.map((o) => {
+          const on = o.naira === naira;
+          const ok = allowed(o);
           return (
             <Pressable
-              key={a.pts}
+              key={o.naira}
               accessibilityRole="radio"
-              accessibilityState={{ selected: on, disabled: locked }}
-              disabled={locked}
-              onPress={() => setPts(a.pts)}
-              style={[styles.option, on && styles.optionOn, locked && styles.optionLocked]}
+              accessibilityState={{ selected: on, disabled: !ok }}
+              disabled={!ok}
+              onPress={() => setNaira(o.naira)}
+              style={[styles.option, on && ok && styles.optionOn, !ok && styles.optionLocked]}
             >
-              <Text style={styles.optionTitle}>₦{a.naira}</Text>
-              <Text style={styles.optionSub}>{a.pts} pts</Text>
+              <Text style={styles.optionTitle}>₦{o.naira}</Text>
+              <Text style={styles.optionSub}>{o.pts} pts</Text>
             </Pressable>
           );
         })}
 
-        <View style={styles.info}>
-          <Text style={styles.infoText}>Airtime goes to {PHONE}. We will confirm when it is sent.</Text>
-        </View>
-        <Text style={styles.hint}>Cash transfer is coming later. Point values here are examples.</Text>
+        {summary && !options.some(allowed) && (
+          <View style={styles.warn}>
+            <Text style={styles.warnText}>
+              {balance < min
+                ? `You need at least ${min} points to redeem. Keep recording routes.`
+                : 'You do not have enough points for these amounts yet.'}
+            </Text>
+          </View>
+        )}
+
+        {summary && (
+          <View style={styles.info}>
+            <Text style={styles.infoText}>
+              Airtime goes to {prettyPhone(summary.phone)}. We will confirm when it is sent.
+            </Text>
+          </View>
+        )}
+        <Text style={styles.hint}>Cash transfer is coming later.</Text>
 
         <View style={styles.spacer} />
-        <Button label={`Redeem ${chosen.pts} pts`} onPress={confirm} />
+        <Button
+          label={busy ? 'Sending…' : chosen ? `Redeem ${chosen.pts} pts` : 'Redeem'}
+          disabled={!chosen || busy}
+          onPress={confirm}
+        />
       </ScrollView>
     </Screen>
   );
@@ -101,6 +144,8 @@ const styles = StyleSheet.create({
   optionLocked: { opacity: 0.4 },
   optionTitle: { fontFamily: fonts.bold, fontSize: 18, color: colors.black },
   optionSub: { fontFamily: fonts.regular, fontSize: 14, color: colors.textSoft },
+  warn: { backgroundColor: '#FEF3C7', borderRadius: 14, padding: 14 },
+  warnText: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 21, color: '#92400E' },
   info: { backgroundColor: colors.infoBg, borderRadius: 14, padding: 14 },
   infoText: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 21, color: colors.infoText },
   hint: { fontFamily: fonts.regular, fontSize: 14, color: '#6B6B6B' },

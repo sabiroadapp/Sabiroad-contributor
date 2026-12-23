@@ -11,7 +11,15 @@ import {
   Inter_700Bold,
   Inter_900Black,
 } from '@expo-google-fonts/inter';
-import { hasSession, joinWithInvite, saveConsent, saveNickname, uploadPending } from './src/api';
+import {
+  getSummary,
+  hasSession,
+  joinWithInvite,
+  saveConsent,
+  saveNickname,
+  signOut,
+  uploadPending,
+} from './src/api';
 import { Tab } from './src/components/TabBar';
 import { storage } from './src/storage';
 import WelcomeScreen from './src/screens/WelcomeScreen';
@@ -88,6 +96,14 @@ export default function App() {
     setPage(seen ? 'record' : 'explainer');
   };
 
+  const logout = async () => {
+    await signOut();
+    await storage.clear();
+    setNickname('');
+    setTab('home');
+    setPage('welcome');
+  };
+
   return (
     <SafeAreaProvider>
       <StatusBar style="dark" />
@@ -100,6 +116,16 @@ export default function App() {
           onSubmit={async (phone, code) => {
             const error = await joinWithInvite(phone, code);
             if (error) return error;
+            // Returning people who already picked a nickname skip the setup screens
+            const s = await getSummary();
+            if (s?.nickname) {
+              await storage.setNickname(s.nickname);
+              await storage.setOnboarded();
+              setNickname(s.nickname);
+              uploadPending();
+              goMain('home');
+              return null;
+            }
             setPage('consent');
             return null;
           }}
@@ -141,6 +167,7 @@ export default function App() {
           onManual={() => setPage('manual')}
           onRedeem={() => setPage('redeem')}
           onTrips={() => setPage('trips')}
+          onLogout={logout}
         />
       )}
       {page === 'explainer' && (

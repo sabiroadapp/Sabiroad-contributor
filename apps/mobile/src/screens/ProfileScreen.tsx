@@ -3,32 +3,41 @@ import { Alert, Linking, Pressable, ScrollView, Share, StyleSheet, Text, View } 
 import Constants from 'expo-constants';
 import Button from '../components/Button';
 import Chip from '../components/Chip';
-import { storage } from '../storage';
+import { getSummary, Summary } from '../api';
 import { colors, fonts } from '../theme';
 
 type Props = {
   nickname: string;
   onMyTrips: () => void;
+  onLogout: () => void;
 };
 
 const EMAIL = 'hello@sabiroad.app';
 
-export default function ProfileScreen({ nickname, onMyTrips }: Props) {
-  const [code, setCode] = useState('');
+export default function ProfileScreen({ nickname, onMyTrips, onLogout }: Props) {
+  const [summary, setSummary] = useState<Summary | null>(null);
 
   useEffect(() => {
-    storage.getReferralCode().then(setCode);
+    getSummary().then(setSummary);
   }, []);
+
+  const code = summary?.referral_code ?? '';
 
   const shareCode = () =>
     Share.share({
-      message: `I am mapping Abuja's roads with SabiRoad and earning airtime. Ask to join the community and use my referral code ${code}.`,
+      message: `I am mapping Abuja's roads with SabiRoad and earning airtime. Ask to join the community and mention my referral code ${code}.`,
     });
 
   const mail = (subject: string, body: string) =>
     Linking.openURL(`mailto:${EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`).catch(() =>
       Alert.alert('No email app', `Please email us at ${EMAIL}.`),
     );
+
+  const confirmLogout = () =>
+    Alert.alert('Log out?', 'Trips saved on this phone that have not uploaded yet will stay here. To log back in you need your invite code.', [
+      { text: 'Stay', style: 'cancel' },
+      { text: 'Log out', style: 'destructive', onPress: onLogout },
+    ]);
 
   const Row = ({ label, onPress }: { label: string; onPress: () => void }) => (
     <Pressable accessibilityRole="button" onPress={onPress} style={styles.listRow}>
@@ -45,21 +54,23 @@ export default function ProfileScreen({ nickname, onMyTrips }: Props) {
         </View>
         <View>
           <Text style={styles.nick}>{nickname || 'You'}</Text>
-          <Text style={styles.level}>Level 2 · Navigator</Text>
+          <Text style={styles.level}>
+            {summary ? `Level ${summary.level} · ${summary.level_name}` : '…'}
+          </Text>
         </View>
       </View>
 
       <View style={styles.card}>
         <Text style={styles.cardLabel}>Your referral code</Text>
         <Text style={styles.code}>{code || '······'}</Text>
-        <Text style={styles.cardNote}>You earn when the person you refer has 2 verified routes.</Text>
-        <Button label="Share my code" onPress={shareCode} />
+        <Text style={styles.cardNote}>Share it with friends you invite. Referral rewards start soon.</Text>
+        <Button label="Share my code" disabled={!code} onPress={shareCode} />
       </View>
 
       <Text style={styles.section}>Language</Text>
       <View style={styles.rowWrap}>
-        <Chip label="English" selected onPress={() => {}} />
-        <Chip label="Pidgin (soon)" selected={false} disabled onPress={() => {}} />
+        <Chip label="English" selected onPress={() => undefined} />
+        <Chip label="Pidgin (soon)" selected={false} disabled onPress={() => undefined} />
       </View>
 
       <Text style={styles.section}>More</Text>
@@ -72,10 +83,11 @@ export default function ProfileScreen({ nickname, onMyTrips }: Props) {
       <Row
         label="Ask us to delete my data"
         onPress={() =>
-          mail('Delete my SabiRoad data', `Please delete my SabiRoad data.\nNickname: ${nickname}\n(Send this from the email you can be reached on.)`)
+          mail('Delete my SabiRoad data', `Please delete my SabiRoad data.\nNickname: ${nickname}\n(Send this from an email you can be reached on.)`)
         }
       />
       <Row label="Contact us" onPress={() => mail('SabiRoad question', '')} />
+      <Row label="Log out" onPress={confirmLogout} />
 
       <Text style={styles.version}>SabiRoad {Constants.expoConfig?.version ?? ''}</Text>
     </ScrollView>
