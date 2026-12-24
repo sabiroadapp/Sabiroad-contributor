@@ -25,13 +25,14 @@
   table { width:100%; border-collapse: collapse; margin-top: 8px; font-size: 14px; }
   th, td { text-align:left; padding:10px 8px; border-bottom:1px solid var(--line); vertical-align: top; }
   .chip { display:inline-block; border-radius:8px; padding:2px 8px; font-weight:700; font-size:12px; background:#F3F4F6; color:#4B5563; }
-  .good { background:#DCFCE7; color:#166534; } .bad { background:#FEE2E2; color:#991B1B; }
+  .good { background:#DCFCE7; color:#166534; } .bad { background:#FEE2E2; color:#991B1B; } .wait { background:#FEF3C7; color:#92400E; }
   .msg { color:#991B1B; margin:8px 0; } .ok { color:#166534; margin:8px 0; } .hint { color: var(--soft); font-size: 14px; }
   .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
   .actions { display:flex; gap:6px; flex-wrap:wrap; }
   .hidden { display:none; }
   .code { font: 700 18px ui-monospace, monospace; letter-spacing: 3px; }
   .narrow { max-width: 420px; }
+  .summary { background:#FFF3E8; border:2px solid var(--o); border-radius:14px; padding:12px 16px; font-weight:700; }
 </style>
 </head>
 <body>
@@ -55,6 +56,7 @@
     <nav>
       <button id="tabInvites" class="on" type="button">Invites</button>
       <button id="tabReports" type="button">Reports</button>
+      <button id="tabPayouts" type="button">Payouts</button>
       <button id="tabAdmins" type="button">Admins</button>
       <button id="tabActivity" type="button">Activity</button>
       <button id="tabAccount" type="button">Account</button>
@@ -93,6 +95,23 @@
         <option value="verified">Verified</option>
       </select>
       <table><thead><tr><th>When</th><th>Who</th><th>Type</th><th>Route</th><th>Status</th></tr></thead><tbody id="reportRows"></tbody></table>
+    </div>
+
+    <div id="payoutsTab" class="hidden">
+      <h2>Payouts</h2>
+      <p id="payoutSummary" class="summary"></p>
+      <label for="payFilter">Show</label>
+      <select id="payFilter">
+        <option value="requested">Waiting to be sent</option>
+        <option value="sent">Sent</option>
+        <option value="returned">Not sent (points returned)</option>
+        <option value="">Everything</option>
+      </select>
+      <p id="payoutMsg" class="msg"></p>
+      <table>
+        <thead><tr><th>When</th><th>Who</th><th>Number</th><th>Network</th><th>Amount</th><th>Status</th><th></th></tr></thead>
+        <tbody id="payoutRows"></tbody>
+      </table>
     </div>
 
     <div id="adminsTab" class="hidden">
@@ -163,6 +182,7 @@ function el(tag, props = {}, ...kids) {
 }
 const chip = (text, kind = '') => el('span', { class: `chip ${kind}` }, text);
 const when = (iso) => (iso ? new Date(iso).toLocaleString() : 'Never');
+const naira = (n) => `₦${Number(n).toLocaleString()}`;
 
 const ACTION_LABELS = {
   login: 'Logged in',
@@ -173,6 +193,9 @@ const ACTION_LABELS = {
   admin_removed: 'Removed an admin',
   admin_password_reset: 'Reset an admin password',
   password_changed: 'Password changed',
+  redemption_sent: 'Marked airtime as sent',
+  redemption_failed: 'Marked airtime as not sent (points returned)',
+  redemption_rejected: 'Rejected an airtime request (points returned)',
 };
 
 let created = [];
@@ -206,7 +229,7 @@ $('logout').addEventListener('click', async () => {
   show('app', false); show('logout', false); show('login', true);
 });
 
-const TABS = ['invites', 'reports', 'admins', 'activity', 'account'];
+const TABS = ['invites', 'reports', 'payouts', 'admins', 'activity', 'account'];
 function switchTab(t) {
   for (const name of TABS) {
     show(`${name}Tab`, name === t);
@@ -214,6 +237,7 @@ function switchTab(t) {
   }
   if (t === 'invites') loadInvites();
   if (t === 'reports') loadReports();
+  if (t === 'payouts') loadPayouts();
   if (t === 'admins') loadAdmins();
   if (t === 'activity') loadActivity();
 }
@@ -327,6 +351,67 @@ async function loadReports() {
       el('td', {}, chip(r.status, kind), r.reject_reason ? ` ${r.reject_reason}` : ''),
     ));
   }
+}
+
+// Payouts: airtime requests
+$('payFilter').addEventListener('change', loadPayouts);
+
+async function loadPayouts() {
+  setMsg('payoutMsg', '');
+  const { data, error } = await sb.rpc('admin_list_redemptions');
+  const rows = $('payoutRows');
+  rows.replaceChildren();
+  if (error) { setMsg('payoutMsg', error.message); return; }
+
+  const waiting = data.filter((r) => r.status === 'requested');
+  const total = waiting.reduce((sum, r) => sum + r.naira, 0);
+  $('payoutSummary').textContent = waiting.length === 0
+    ? 'Nothing is waiting to be sent.'
+    : `${waiting.length} ${waiting.length === 1 ? 'request is' : 'requests are'} waiting · ${naira(total)} of airtime to send`;
+
+  const f = $('payFilter').value;
+  const list = data.filter((r) => {
+    if (!f) return true;
+    if (f === 'returned') return r.status === 'failed' || r.status === 'rejected';
+    return r.status === f;
+  });
+
+  for (const r of list) {
+    const kind = r.status === 'sent' ? 'good' : r.status === 'requested' ? 'wait' : 'bad';
+    const label = r.status === 'requested' ? 'Waiting' : r.status === 'sent' ? 'Sent' : 'Not sent';
+    const actions = el('div', { class: 'actions' },
+      el('button', { class: 'alt small', type: 'button', onclick: () => navigator.clipboard.writeText(r.phone.replace('+234', '0')) }, 'Copy number'),
+    );
+    if (r.status === 'requested') {
+      actions.append(
+        el('button', { class: 'small', type: 'button', onclick: () => markPayout(r, 'sent') }, 'Mark sent'),
+        el('button', { class: 'alt small', type: 'button', onclick: () => markPayout(r, 'failed') }, "Can't send"),
+      );
+    }
+    rows.append(el('tr', {},
+      el('td', {}, when(r.created_at)),
+      el('td', {}, r.nickname ?? 'No nickname'),
+      el('td', {}, r.phone),
+      el('td', {}, r.network),
+      el('td', {}, `${naira(r.naira)} (${r.points} pts)`),
+      el('td', {}, chip(label, kind), r.reference ? ` ${r.reference}` : ''),
+      el('td', {}, actions),
+    ));
+  }
+}
+
+async function markPayout(r, status) {
+  let reference = null;
+  if (status === 'sent') {
+    reference = prompt(`Airtime of ${naira(r.naira)} (${r.network}) to ${r.phone}.\nAdd a note, like a receipt number (you can leave it empty):`);
+    if (reference === null) return;
+  } else {
+    reference = prompt(`This returns ${r.points} points to ${r.nickname ?? 'the person'}.\nWhy could it not be sent? (optional note)`);
+    if (reference === null) return;
+  }
+  const { error } = await sb.rpc('admin_mark_redemption', { p_id: r.id, p_status: status, p_reference: reference });
+  if (error) { setMsg('payoutMsg', error.message); return; }
+  loadPayouts();
 }
 
 async function loadActivity() {
