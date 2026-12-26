@@ -4,7 +4,7 @@ import Button from '../components/Button';
 import Chip from '../components/Chip';
 import Field from '../components/Field';
 import Screen from '../components/Screen';
-import { saveTrip } from '../db';
+import { ActiveTrip, clearActiveTrip, getTrail, saveActiveTrip, saveTrip } from '../db';
 import { getFix, startTracking, stopTracking } from '../location';
 import { colors, fonts } from '../theme';
 import { GeoPoint, PaidWhen, TrackMode, Trip, VEHICLES, Vehicle } from '../types';
@@ -12,6 +12,8 @@ import { GeoPoint, PaidWhen, TrackMode, Trip, VEHICLES, Vehicle } from '../types
 type Props = {
   onClose: () => void;
   onFinish: (trip: Trip) => void;
+  // set when finishing a trip that was still recording when the app closed
+  resume?: ActiveTrip | null;
 };
 
 // TODO: swap for a proper UUID (expo-crypto) when we add uploads
@@ -28,44 +30,48 @@ function clock(total: number) {
 
 type Gps = 'checking' | 'ok' | 'weak' | 'off';
 
-export default function RecordScreen({ onClose, onFinish }: Props) {
+export default function RecordScreen({ onClose, onFinish, resume = null }: Props) {
+  const f = resume?.form;
   const openedAt = useRef(Date.now());
-  const startedAt = useRef(0);
-  const waitSeconds = useRef(0);
+  const startedAt = useRef(resume?.startedAt ?? 0);
+  const waitSeconds = useRef(resume?.waitSeconds ?? 0);
+  const tripId = useRef(resume?.tripId ?? newId());
 
-  const [step, setStep] = useState<'form' | 'journey'>('form');
+  const [step, setStep] = useState<'form' | 'journey'>(resume ? 'journey' : 'form');
 
-  const [gps, setGps] = useState<Gps>('checking');
-  const [startFix, setStartFix] = useState<GeoPoint | null>(null);
-  const [trackMode, setTrackMode] = useState<TrackMode>('none');
+  const [gps, setGps] = useState<Gps>(resume ? 'ok' : 'checking');
+  const [startFix, setStartFix] = useState<GeoPoint | null>(resume?.startFix ?? null);
+  const [trackMode, setTrackMode] = useState<TrackMode>(resume?.trackMode ?? 'none');
   const [saving, setSaving] = useState(false);
 
-  const [startName, setStartName] = useState('');
-  const [startLandmark, setStartLandmark] = useState('');
-  const [available, setAvailable] = useState<Vehicle[]>([]);
-  const [taken, setTaken] = useState<Vehicle | null>(null);
-  const [fare, setFare] = useState('');
-  const [paidWhen, setPaidWhen] = useState<PaidWhen>('before');
-  const [people, setPeople] = useState(1);
+  const [startName, setStartName] = useState(f?.startName ?? '');
+  const [startLandmark, setStartLandmark] = useState(f?.startLandmark ?? '');
+  const [available, setAvailable] = useState<Vehicle[]>(f?.available ?? []);
+  const [taken, setTaken] = useState<Vehicle | null>(f?.taken ?? null);
+  const [fare, setFare] = useState(f?.fare ?? '');
+  const [paidWhen, setPaidWhen] = useState<PaidWhen>(f?.paidWhen ?? 'before');
+  const [people, setPeople] = useState(f?.people ?? 1);
 
-  const [elapsed, setElapsed] = useState(0);
+  const [elapsed, setElapsed] = useState(resume ? Math.floor((Date.now() - resume.startedAt) / 1000) : 0);
   const [endName, setEndName] = useState('');
   const [endLandmark, setEndLandmark] = useState('');
-  const [endFare, setEndFare] = useState('');
+  const [endFare, setEndFare] = useState(f?.fare ?? '');
 
   const checkGps = async () => {
     setGps('checking');
-    const f = await getFix();
-    setStartFix(f);
-    if (!f) setGps('off');
-    else setGps((f.accuracyM ?? 999) <= 50 ? 'ok' : 'weak');
+    const fix = await getFix();
+    setStartFix(fix);
+    if (!fix) setGps('off');
+    else setGps((fix.accuracyM ?? 999) <= 50 ? 'ok' : 'weak');
   };
 
   useEffect(() => {
-    checkGps();
-    return () => {
-      stopTracking();
-    };
+    if (resume) {
+      // pick the recording up again where it left off
+      startTracking().then(setTrackMode);
+    } else {
+      checkGps();
+    }
   }, []);
 
   useEffect(() => {
@@ -93,18 +99,40 @@ export default function RecordScreen({ onClose, onFinish }: Props) {
   if (!(Number(fare) > 0)) missing.push('the fare');
 
   const startJourney = async () => {
-    if (missing.length > 0) {
+    if (missing.length > 0 || taken === null || startFix === null) {
       Alert.alert('Almost there', `Please add: ${missing.join(', ')}.`);
       return;
     }
+    const started = Date.now();
+    const wait = Math.round((started - openedAt.current) / 1000);
+    const draft: ActiveTrip = {
+      tripId: tripId.current,
+      startedAt: started,
+      waitSeconds: wait,
+      trackMode: 'none',
+      startFix,
+      form: {
+        startName: startName.trim(),
+        startLandmark: startLandmark.trim(),
+        available,
+        taken,
+        fare,
+        paidWhen,
+        people,
+      },
+    };
+    // save the trip first, so no GPS point can arrive before the phone knows which trip it belongs to
+    await saveActiveTrip(draft);
     const mode = await startTracking();
     if (mode === 'none') {
+      await clearActiveTrip(tripId.current);
       Alert.alert('Location needed', 'SabiRoad cannot record this trip without location. Please allow location and try again.');
       return;
     }
+    await saveActiveTrip({ ...draft, trackMode: mode });
+    startedAt.current = started;
+    waitSeconds.current = wait;
     setTrackMode(mode);
-    startedAt.current = Date.now();
-    waitSeconds.current = Math.round((startedAt.current - openedAt.current) / 1000);
     setElapsed(0);
     setEndFare(fare);
     setStep('journey');
@@ -118,6 +146,7 @@ export default function RecordScreen({ onClose, onFinish }: Props) {
         style: 'destructive',
         onPress: async () => {
           await stopTracking();
+          await clearActiveTrip(tripId.current);
           onClose();
         },
       },
@@ -132,10 +161,11 @@ export default function RecordScreen({ onClose, onFinish }: Props) {
     setSaving(true);
     try {
       const endFix = await getFix();
-      const trail = await stopTracking();
+      await stopTracking();
+      const trail = await getTrail(tripId.current);
       const now = Date.now();
       const trip: Trip = {
-        submissionId: newId(),
+        submissionId: tripId.current,
         startName: startName.trim(),
         startLandmark: startLandmark.trim(),
         vehiclesAvailable: available,
@@ -155,6 +185,7 @@ export default function RecordScreen({ onClose, onFinish }: Props) {
         trackMode,
       };
       await saveTrip(trip);
+      await clearActiveTrip(tripId.current);
       onFinish(trip);
     } catch {
       Alert.alert('Could not save', 'Something went wrong saving this trip. Please try again.');
@@ -184,13 +215,19 @@ export default function RecordScreen({ onClose, onFinish }: Props) {
             </Text>
           </View>
 
-          {trackMode === 'background' ? (
+          {trackMode === 'background' && (
             <View style={styles.good}>
               <Text style={styles.goodText}>GPS recording · works offline</Text>
             </View>
-          ) : (
+          )}
+          {trackMode === 'foreground' && (
             <View style={styles.warn}>
               <Text style={styles.warnText}>Keep the app open and the screen on while you travel.</Text>
+            </View>
+          )}
+          {trackMode === 'none' && (
+            <View style={styles.warn}>
+              <Text style={styles.warnText}>Location is off, so the rest of this trip is not being recorded.</Text>
             </View>
           )}
 

@@ -41,12 +41,16 @@ Deno.serve(async (req) => {
 
   let phone = '';
   let code = '';
+  let referral = '';
   try {
-    ({ phone, code } = await req.json());
+    const body = await req.json();
+    phone = String(body.phone ?? '');
+    code = String(body.code ?? '');
+    referral = String(body.referral ?? '').trim().toUpperCase();
   } catch {
     return json({ error: 'bad_request' }, 400);
   }
-  if (!/^\+234[789][01]\d{8}$/.test(phone) || !/^\d{6}$/.test(code)) {
+  if (!/^\+234[789][01]\d{8}$/.test(phone) || !/^\d{6}$/.test(code) || !/^([A-Z2-9]{6})?$/.test(referral)) {
     return json({ error: 'invalid_input' }, 400);
   }
 
@@ -79,11 +83,24 @@ Deno.serve(async (req) => {
     const { error } = await admin.auth.admin.updateUserById(existing.id, { password });
     if (error) return fail('update_user', error);
   } else {
+    // A referral code only counts for people joining for the first time
+    let referredBy: string | null = null;
+    if (referral) {
+      const { data: ref, error: refError } = await admin
+        .from('profiles')
+        .select('id')
+        .eq('referral_code', referral)
+        .maybeSingle();
+      if (refError) return fail('referral_lookup', refError);
+      if (!ref) return json({ error: 'invalid_referral' }, 400);
+      referredBy = ref.id;
+    }
+
     const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
     if (error || !data.user) return fail('create_user', error);
     const { error: profileError } = await admin
       .from('profiles')
-      .insert({ id: data.user.id, phone, referral_code: makeCode() });
+      .insert({ id: data.user.id, phone, referral_code: makeCode(), referred_by: referredBy });
     if (profileError) {
       // undo the account so the next try starts clean
       await admin.auth.admin.deleteUser(data.user.id);

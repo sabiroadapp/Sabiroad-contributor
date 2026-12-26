@@ -38,8 +38,13 @@ Deno.serve(async (req) => {
   if (!token) return json({ error: 'Please log in again.' }, 401);
   const { data: who, error: whoError } = await admin.auth.getUser(token);
   if (whoError || !who.user) return json({ error: 'Please log in again.' }, 401);
-  const { data: me } = await admin.from('admins').select('user_id').eq('user_id', who.user.id).maybeSingle();
+  const { data: me } = await admin
+    .from('admins')
+    .select('user_id, role')
+    .eq('user_id', who.user.id)
+    .maybeSingle();
   if (!me) return json({ error: 'You are not an admin.' }, 403);
+  if (me.role !== 'owner') return json({ error: 'Only the owner can manage admins.' }, 403);
 
   const log = async (action: string, target: string, detail?: string) => {
     await admin.from('admin_audit_log').insert({
@@ -66,7 +71,7 @@ Deno.serve(async (req) => {
     if (password.length < 12) return json({ error: 'The password must be at least 12 characters.' }, 400);
     const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
     if (error || !data.user) return json({ error: error?.message ?? 'Could not create this user.' }, 400);
-    const { error: insertError } = await admin.from('admins').insert({ user_id: data.user.id });
+    const { error: insertError } = await admin.from('admins').insert({ user_id: data.user.id, role: 'admin' });
     if (insertError) {
       await admin.auth.admin.deleteUser(data.user.id);
       return json({ error: 'Could not add this admin.' }, 500);
@@ -76,8 +81,9 @@ Deno.serve(async (req) => {
   }
 
   const userId = String(body.user_id ?? '');
-  const { data: target } = await admin.from('admins').select('user_id').eq('user_id', userId).maybeSingle();
+  const { data: target } = await admin.from('admins').select('user_id, role').eq('user_id', userId).maybeSingle();
   if (!target) return json({ error: 'That person is not an admin.' }, 404);
+  if (target.role === 'owner') return json({ error: 'The owner account is protected and cannot be changed here.' }, 403);
   const { data: targetUser } = await admin.auth.admin.getUserById(userId);
   const targetEmail = targetUser?.user?.email ?? userId;
 
@@ -86,14 +92,11 @@ Deno.serve(async (req) => {
     if (password.length < 12) return json({ error: 'The password must be at least 12 characters.' }, 400);
     const { error } = await admin.auth.admin.updateUserById(userId, { password });
     if (error) return json({ error: error.message }, 400);
-    await log('admin_password_reset', targetEmail, 'reset by another admin');
+    await log('admin_password_reset', targetEmail, 'reset by the owner');
     return json({ ok: true });
   }
 
   if (action === 'remove') {
-    if (userId === who.user.id) return json({ error: 'You cannot remove yourself.' }, 400);
-    const { count } = await admin.from('admins').select('user_id', { count: 'exact', head: true });
-    if ((count ?? 0) <= 1) return json({ error: 'You cannot remove the last admin.' }, 400);
     await admin.from('admins').delete().eq('user_id', userId);
     const { error } = await admin.auth.admin.deleteUser(userId);
     if (error) return json({ error: error.message }, 400);

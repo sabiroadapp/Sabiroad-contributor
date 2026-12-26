@@ -16,6 +16,10 @@ type Props = {
   onRedeem: () => void;
   onTrips: () => void;
   onLogout: () => void;
+  onEditNickname: () => void;
+  onHelp: () => void;
+  onPrivacy: () => void;
+  onBadges: () => void;
 };
 
 export default function MainTabs({
@@ -27,14 +31,30 @@ export default function MainTabs({
   onRedeem,
   onTrips,
   onLogout,
+  onEditNickname,
+  onHelp,
+  onPrivacy,
+  onBadges,
 }: Props) {
   return (
     <Screen style={styles.root}>
       <View style={styles.flex}>
-        {tab === 'home' && <HomeScreen name={nickname} onRecord={onRecord} onManual={onManual} onTrips={onTrips} />}
+        {tab === 'home' && (
+          <HomeScreen name={nickname} onRecord={onRecord} onManual={onManual} onTrips={onTrips} onBadges={onBadges} />
+        )}
         {tab === 'rewards' && <RewardsScreen onRedeem={onRedeem} />}
         {tab === 'ranks' && <RanksScreen />}
-        {tab === 'profile' && <ProfileScreen nickname={nickname} onMyTrips={onTrips} onLogout={onLogout} />}
+        {tab === 'profile' && (
+          <ProfileScreen
+            nickname={nickname}
+            onMyTrips={onTrips}
+            onLogout={onLogout}
+            onEditNickname={onEditNickname}
+            onHelp={onHelp}
+            onPrivacy={onPrivacy}
+            onBadges={onBadges}
+          />
+        )}
       </View>
       <TabBar active={tab} onChange={onTabChange} />
     </Screen>

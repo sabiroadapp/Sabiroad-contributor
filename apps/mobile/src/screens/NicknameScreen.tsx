@@ -8,18 +8,22 @@ import { colors, fonts } from '../theme';
 type Props = {
   // returns an error message to show, or null when it worked
   onSubmit: (nickname: string) => Promise<string | null>;
+  // set when changing an existing nickname
+  onBack?: () => void;
+  initial?: string;
 };
 
 const VALID = /^[A-Za-z0-9_]{3,16}$/;
 
-export default function NicknameScreen({ onSubmit }: Props) {
-  const [nick, setNick] = useState('');
+export default function NicknameScreen({ onSubmit, onBack, initial = '' }: Props) {
+  const [nick, setNick] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [serverError, setServerError] = useState('');
 
   const clean = nick.trim();
   const phoneLike = /\d{7,}/.test(clean);
   const ok = VALID.test(clean) && !phoneLike;
+  const changing = onBack !== undefined;
 
   let error = serverError;
   if (error === '' && clean.length > 0) {
@@ -40,7 +44,8 @@ export default function NicknameScreen({ onSubmit }: Props) {
   return (
     <Screen style={styles.root}>
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        <Text style={styles.title}>Pick a nickname</Text>
+        {changing && <Button label="Back" variant="text" onPress={onBack} />}
+        <Text style={styles.title}>{changing ? 'Change your nickname' : 'Pick a nickname'}</Text>
         <Text style={styles.sub}>
           This is the only name other people see, on the leaderboard. Do not use your real name or phone number.
         </Text>
@@ -57,12 +62,18 @@ export default function NicknameScreen({ onSubmit }: Props) {
         />
         {error.length > 0 && <Text style={styles.error}>{error}</Text>}
 
-        <View style={styles.info}>
-          <Text style={styles.infoText}>You can change it later in Profile.</Text>
-        </View>
+        {!changing && (
+          <View style={styles.info}>
+            <Text style={styles.infoText}>You can change it later in Profile.</Text>
+          </View>
+        )}
 
         <View style={styles.spacer} />
-        <Button label={busy ? 'Saving…' : 'Continue'} disabled={!ok || busy} onPress={submit} />
+        <Button
+          label={busy ? 'Saving…' : changing ? 'Save nickname' : 'Continue'}
+          disabled={!ok || busy}
+          onPress={submit}
+        />
       </ScrollView>
     </Screen>
   );

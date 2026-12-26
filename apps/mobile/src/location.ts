@@ -1,10 +1,10 @@
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
+import { addTrackPoints, getActiveTripId } from './db';
 import { GeoPoint, TrackMode, TrackPoint } from './types';
 
 const TASK = 'sabiroad-trip-track';
 
-let points: TrackPoint[] = [];
 let sub: Location.LocationSubscription | null = null;
 let usingTask = false;
 
@@ -15,11 +15,22 @@ const toPoint = (l: Location.LocationObject): TrackPoint => ({
   t: l.timestamp,
 });
 
+// Every point goes straight into the phone's database, so nothing is lost if the app is closed.
+async function record(locations: Location.LocationObject[]) {
+  try {
+    const id = await getActiveTripId();
+    if (!id || locations.length === 0) return;
+    await addTrackPoints(id, locations.map(toPoint));
+  } catch {
+    // ignore: the next point will try again
+  }
+}
+
 // Must run when the app loads, so this file is imported by RecordScreen (which App imports).
-TaskManager.defineTask(TASK, ({ data, error }) => {
+TaskManager.defineTask(TASK, async ({ data, error }) => {
   if (error) return;
   const locations = (data as { locations?: Location.LocationObject[] } | undefined)?.locations ?? [];
-  for (const l of locations) points.push(toPoint(l));
+  await record(locations);
 });
 
 const OPTIONS = {
@@ -59,9 +70,17 @@ export async function getFix(): Promise<GeoPoint | null> {
 }
 
 export async function startTracking(): Promise<TrackMode> {
-  points = [];
   const fg = await Location.requestForegroundPermissionsAsync();
   if (!fg.granted) return 'none';
+
+  try {
+    if (await Location.hasStartedLocationUpdatesAsync(TASK)) {
+      usingTask = true;
+      return 'background';
+    }
+  } catch {
+    // carry on and try to start it
+  }
 
   const begin = async () => {
     await Location.startLocationUpdatesAsync(TASK, {
@@ -93,23 +112,24 @@ export async function startTracking(): Promise<TrackMode> {
   }
 
   try {
-    sub = await Location.watchPositionAsync(OPTIONS, (l) => points.push(toPoint(l)));
+    sub = await Location.watchPositionAsync(OPTIONS, (l) => {
+      record([l]);
+    });
     return 'foreground';
   } catch {
     return 'none';
   }
 }
 
-export async function stopTracking(): Promise<TrackPoint[]> {
+export async function stopTracking(): Promise<void> {
   try {
-    if (usingTask) await Location.stopLocationUpdatesAsync(TASK);
+    if (usingTask || (await Location.hasStartedLocationUpdatesAsync(TASK))) {
+      await Location.stopLocationUpdatesAsync(TASK);
+    }
   } catch {
     // ignore
   }
   usingTask = false;
   sub?.remove();
   sub = null;
-  const out = points;
-  points = [];
-  return out;
 }

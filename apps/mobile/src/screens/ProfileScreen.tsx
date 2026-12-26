@@ -4,17 +4,30 @@ import Constants from 'expo-constants';
 import Button from '../components/Button';
 import Chip from '../components/Chip';
 import { getSummary, Summary } from '../api';
+import { badgeFor, LevelBadge } from '../badges';
 import { colors, fonts } from '../theme';
 
 type Props = {
   nickname: string;
   onMyTrips: () => void;
   onLogout: () => void;
+  onEditNickname: () => void;
+  onHelp: () => void;
+  onPrivacy: () => void;
+  onBadges: () => void;
 };
 
 const EMAIL = 'hello@sabiroad.app';
 
-export default function ProfileScreen({ nickname, onMyTrips, onLogout }: Props) {
+export default function ProfileScreen({
+  nickname,
+  onMyTrips,
+  onLogout,
+  onEditNickname,
+  onHelp,
+  onPrivacy,
+  onBadges,
+}: Props) {
   const [summary, setSummary] = useState<Summary | null>(null);
 
   useEffect(() => {
@@ -22,6 +35,7 @@ export default function ProfileScreen({ nickname, onMyTrips, onLogout }: Props) 
   }, []);
 
   const code = summary?.referral_code ?? '';
+  const level = summary?.level ?? 1;
 
   const shareCode = () =>
     Share.share({
@@ -48,17 +62,15 @@ export default function ProfileScreen({ nickname, onMyTrips, onLogout }: Props) 
 
   return (
     <ScrollView contentContainerStyle={styles.scroll}>
-      <View style={styles.header}>
-        <View style={styles.avatar}>
-          <Text style={styles.avatarText}>{(nickname || '?').charAt(0).toUpperCase()}</Text>
-        </View>
-        <View>
+      <Pressable accessibilityRole="button" accessibilityLabel="Open my badges" onPress={onBadges} style={styles.header}>
+        <LevelBadge level={level} size={72} />
+        <View style={styles.flex}>
           <Text style={styles.nick}>{nickname || 'You'}</Text>
           <Text style={styles.level}>
-            {summary ? `Level ${summary.level} · ${summary.level_name}` : '…'}
+            {summary ? `Level ${summary.level} · ${summary.level_name} · ${badgeFor(level).vehicle}` : '…'}
           </Text>
         </View>
-      </View>
+      </Pressable>
 
       <View style={styles.card}>
         <Text style={styles.cardLabel}>Your referral code</Text>
@@ -74,12 +86,11 @@ export default function ProfileScreen({ nickname, onMyTrips, onLogout }: Props) 
       </View>
 
       <Text style={styles.section}>More</Text>
+      <Row label="My badges" onPress={onBadges} />
       <Row label="My trips" onPress={onMyTrips} />
-      <Row
-        label="Privacy Notice"
-        // TODO: open the hosted Privacy Notice once it is live
-        onPress={() => Alert.alert('Privacy Notice', 'The full notice will be available here before launch.')}
-      />
+      <Row label="Change nickname" onPress={onEditNickname} />
+      <Row label="Trips not recording? Help" onPress={onHelp} />
+      <Row label="Privacy Notice" onPress={onPrivacy} />
       <Row
         label="Ask us to delete my data"
         onPress={() =>
@@ -95,17 +106,9 @@ export default function ProfileScreen({ nickname, onMyTrips, onLogout }: Props) 
 }
 
 const styles = StyleSheet.create({
+  flex: { flex: 1 },
   scroll: { padding: 24, gap: 14 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 8 },
-  avatar: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: colors.orange,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarText: { fontFamily: fonts.black, fontSize: 28, color: colors.black },
   nick: { fontFamily: fonts.black, fontSize: 24, color: colors.black },
   level: { fontFamily: fonts.regular, fontSize: 14, color: colors.textSoft },
   card: { backgroundColor: colors.black, borderRadius: 22, padding: 20, gap: 8 },

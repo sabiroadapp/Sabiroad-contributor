@@ -4,17 +4,20 @@ import { backendConfigured, SUPABASE_KEY, SUPABASE_URL, supabase } from './supab
 // Update this when the Privacy Notice text changes
 export const NOTICE_VERSION = '2026-12-draft-1';
 
-export async function joinWithInvite(phone: string, code: string): Promise<string | null> {
+export async function joinWithInvite(phone: string, code: string, referral = ''): Promise<string | null> {
   if (!backendConfigured) return 'The app is not connected to the server yet.';
   try {
     const res = await fetch(`${SUPABASE_URL}/functions/v1/join`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY },
-      body: JSON.stringify({ phone, code }),
+      body: JSON.stringify({ phone, code, referral }),
     });
     const body = await res.json().catch(() => ({}));
     if (res.status === 401 || body.error === 'invalid_invite') {
       return 'That number and code do not match. Check the code on WhatsApp, or message us.';
+    }
+    if (body.error === 'invalid_referral') {
+      return 'That referral code was not found. Check it, or leave it empty.';
     }
     if (!res.ok || !body.access_token) return 'Something went wrong. Please try again.';
     const { error } = await supabase.auth.setSession({
@@ -141,4 +144,23 @@ export async function requestRedeem(
   const { data, error } = await supabase.rpc('request_redeem', { p_network: network, p_points: points });
   if (error || !data) return { ok: false, message: 'Could not send your request. Check your internet connection.' };
   return data as { ok: boolean; message?: string; naira?: number };
+}
+
+export type RedemptionRow = {
+  id: string;
+  created_at: string;
+  network: string;
+  naira: number;
+  points: number;
+  status: string;
+};
+
+export async function getRedemptions(): Promise<RedemptionRow[] | null> {
+  const { data, error } = await supabase
+    .from('redemptions')
+    .select('id, created_at, network, naira, points, status')
+    .order('created_at', { ascending: false })
+    .limit(20);
+  if (error) return null;
+  return (data ?? []) as RedemptionRow[];
 }

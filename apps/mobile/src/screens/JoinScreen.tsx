@@ -7,7 +7,7 @@ import { colors, fonts } from '../theme';
 type Props = {
   onBack: () => void;
   // returns an error message to show, or null when it worked
-  onSubmit: (phone: string, code: string) => Promise<string | null>;
+  onSubmit: (phone: string, code: string, referral: string) => Promise<string | null>;
 };
 
 const NG_PHONE = /^(\+?234|0)[789][01]\d{8}$/;
@@ -21,16 +21,18 @@ function toE164(raw: string): string {
 export default function JoinScreen({ onBack, onSubmit }: Props) {
   const [phone, setPhone] = useState('');
   const [code, setCode] = useState('');
+  const [referral, setReferral] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   const cleanPhone = phone.replace(/[\s-]/g, '');
-  const ready = NG_PHONE.test(cleanPhone) && /^\d{6}$/.test(code);
+  const referralOk = referral.length === 0 || referral.length === 6;
+  const ready = NG_PHONE.test(cleanPhone) && /^\d{6}$/.test(code) && referralOk;
 
   const submit = async () => {
     setBusy(true);
     setError('');
-    const message = await onSubmit(toE164(cleanPhone), code);
+    const message = await onSubmit(toE164(cleanPhone), code, referral);
     if (message) {
       setError(message);
       setBusy(false);
@@ -71,6 +73,21 @@ export default function JoinScreen({ onBack, onSubmit }: Props) {
             editable={!busy}
           />
 
+          <Text style={styles.label}>Referral code (optional)</Text>
+          <TextInput
+            style={[styles.input, styles.codeInput]}
+            value={referral}
+            onChangeText={(t) => setReferral(t.toUpperCase().replace(/[^A-Z2-9]/g, ''))}
+            placeholder="From a friend"
+            placeholderTextColor="#8A8A8A"
+            autoCapitalize="characters"
+            autoCorrect={false}
+            maxLength={6}
+            accessibilityLabel="Referral code, optional"
+            editable={!busy}
+          />
+          {!referralOk && <Text style={styles.hint}>A referral code has 6 letters and numbers.</Text>}
+
           {error.length > 0 && (
             <View style={styles.errorBox}>
               <Text style={styles.errorText}>{error}</Text>
@@ -99,6 +116,7 @@ const styles = StyleSheet.create({
   title: { fontFamily: fonts.black, fontSize: 30, letterSpacing: -0.8, color: colors.black },
   sub: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 24, color: colors.textSoft, marginBottom: 8 },
   label: { fontFamily: fonts.semibold, fontSize: 14, color: '#444444', marginTop: 4 },
+  hint: { fontFamily: fonts.regular, fontSize: 13, color: colors.textSoft },
   input: {
     height: 56,
     borderWidth: 2,

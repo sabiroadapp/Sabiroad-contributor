@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import Button from '../components/Button';
-import { getLedger, getSummary, LedgerRow, Summary } from '../api';
+import { getLedger, getRedemptions, getSummary, LedgerRow, RedemptionRow, Summary } from '../api';
 import { colors, fonts } from '../theme';
 
 type Props = {
@@ -14,17 +14,25 @@ const shortDate = (iso: string) => {
   return `${d.getDate()} ${MONTHS[d.getMonth()]}`;
 };
 
+function requestLook(status: string) {
+  if (status === 'sent') return { label: 'Sent', bg: '#DCFCE7', fg: '#166534' };
+  if (status === 'requested') return { label: 'Waiting', bg: '#FEF3C7', fg: '#92400E' };
+  return { label: 'Not sent · points returned', bg: '#F3F4F6', fg: '#4B5563' };
+}
+
 export default function RewardsScreen({ onRedeem }: Props) {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [ledger, setLedger] = useState<LedgerRow[] | null>(null);
+  const [requests, setRequests] = useState<RedemptionRow[] | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let alive = true;
-    Promise.all([getSummary(), getLedger(30)]).then(([s, l]) => {
+    Promise.all([getSummary(), getLedger(30), getRedemptions()]).then(([s, l, r]) => {
       if (!alive) return;
       setSummary(s);
       setLedger(l);
+      setRequests(r);
       setLoading(false);
     });
     return () => {
@@ -50,6 +58,30 @@ export default function RewardsScreen({ onRedeem }: Props) {
 
       <Button label="Redeem points" onPress={onRedeem} />
 
+      {requests !== null && requests.length > 0 && (
+        <>
+          <Text style={styles.section}>Airtime requests</Text>
+          {requests.map((r) => {
+            const look = requestLook(r.status);
+            return (
+              <View key={r.id} style={styles.row}>
+                <View style={styles.flex}>
+                  <Text style={styles.rowTitle}>
+                    ₦{r.naira} {r.network}
+                  </Text>
+                  <Text style={styles.rowSub}>
+                    {shortDate(r.created_at)} · {r.points} pts
+                  </Text>
+                </View>
+                <View style={[styles.chip, { backgroundColor: look.bg }]}>
+                  <Text style={[styles.chipText, { color: look.fg }]}>{look.label}</Text>
+                </View>
+              </View>
+            );
+          })}
+        </>
+      )}
+
       <Text style={styles.section}>Activity</Text>
       {ledger !== null && ledger.length === 0 && (
         <Text style={styles.empty}>
@@ -69,7 +101,7 @@ export default function RewardsScreen({ onRedeem }: Props) {
             </Text>
             <View style={[styles.chip, a.points > 0 ? styles.chipGood : styles.chipOther]}>
               <Text style={[styles.chipText, a.points > 0 ? styles.chipTextGood : styles.chipTextOther]}>
-                {a.points > 0 ? 'Verified' : 'Redeemed'}
+                {a.points > 0 ? 'Earned' : 'Redeemed'}
               </Text>
             </View>
           </View>

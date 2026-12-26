@@ -1,5 +1,5 @@
 import * as SQLite from 'expo-sqlite';
-import { ManualRoute, Trip } from './types';
+import { GeoPoint, ManualRoute, PaidWhen, TrackMode, TrackPoint, Trip, Vehicle } from './types';
 
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 
@@ -20,6 +20,19 @@ function getDb() {
           payload TEXT NOT NULL,
           sync_status TEXT NOT NULL DEFAULT 'pending',
           created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS track_points (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          trip_id TEXT NOT NULL,
+          t INTEGER NOT NULL,
+          lat REAL NOT NULL,
+          lng REAL NOT NULL,
+          acc REAL
+        );
+        CREATE INDEX IF NOT EXISTS track_points_trip ON track_points (trip_id);
+        CREATE TABLE IF NOT EXISTS active_trip (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          payload TEXT NOT NULL
         );
       `);
       return db;
@@ -131,4 +144,68 @@ export async function markSynced(items: PendingItem[]): Promise<void> {
         : "UPDATE manual_routes SET sync_status = 'synced' WHERE submission_id = ?";
     await db.runAsync(sql, it.id);
   }
+}
+
+// ---- A trip that is being recorded right now (survives the app being closed) ----
+
+export type ActiveTrip = {
+  tripId: string;
+  startedAt: number;
+  waitSeconds: number;
+  trackMode: TrackMode;
+  startFix: GeoPoint;
+  form: {
+    startName: string;
+    startLandmark: string;
+    available: Vehicle[];
+    taken: Vehicle;
+    fare: string;
+    paidWhen: PaidWhen;
+    people: number;
+  };
+};
+
+export async function saveActiveTrip(a: ActiveTrip): Promise<void> {
+  const db = await getDb();
+  await db.runAsync('INSERT OR REPLACE INTO active_trip (id, payload) VALUES (1, ?)', JSON.stringify(a));
+}
+
+export async function getActiveTrip(): Promise<ActiveTrip | null> {
+  const db = await getDb();
+  const row = await db.getFirstAsync<{ payload: string }>('SELECT payload FROM active_trip WHERE id = 1');
+  return row ? (JSON.parse(row.payload) as ActiveTrip) : null;
+}
+
+export async function getActiveTripId(): Promise<string | null> {
+  const a = await getActiveTrip();
+  return a ? a.tripId : null;
+}
+
+export async function addTrackPoints(tripId: string, pts: TrackPoint[]): Promise<void> {
+  const db = await getDb();
+  for (const p of pts) {
+    await db.runAsync(
+      'INSERT INTO track_points (trip_id, t, lat, lng, acc) VALUES (?, ?, ?, ?, ?)',
+      tripId,
+      p.t,
+      p.lat,
+      p.lng,
+      p.acc,
+    );
+  }
+}
+
+export async function getTrail(tripId: string): Promise<TrackPoint[]> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<{ t: number; lat: number; lng: number; acc: number | null }>(
+    'SELECT t, lat, lng, acc FROM track_points WHERE trip_id = ? ORDER BY t',
+    tripId,
+  );
+  return rows.map((r) => ({ t: r.t, lat: r.lat, lng: r.lng, acc: r.acc }));
+}
+
+export async function clearActiveTrip(tripId: string): Promise<void> {
+  const db = await getDb();
+  await db.runAsync('DELETE FROM active_trip WHERE id = 1');
+  await db.runAsync('DELETE FROM track_points WHERE trip_id = ?', tripId);
 }
